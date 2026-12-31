@@ -1,0 +1,80 @@
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  endpoints Endpoint[]
+}
+
+model Endpoint {
+  id            String   @id @default(uuid())
+  userId        String
+  name          String
+  targetUrl     String
+  signingSecret String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user   User           @relation(fields: [userId], references: [id])
+  events WebhookEvent[]
+
+  @@index([userId])
+}
+
+enum EventStatus {
+  PENDING
+  PROCESSING
+  RETRYING
+  DELIVERED
+  FAILED
+}
+
+model WebhookEvent {
+  id             String      @id @default(uuid())
+  endpointId     String
+  payload        Json
+  headers        Json
+  status         EventStatus @default(PENDING)
+  idempotencyKey String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  endpoint Endpoint          @relation(fields: [endpointId], references: [id])
+  attempts DeliveryAttempt[]
+
+  @@unique([endpointId, idempotencyKey])
+  @@index([endpointId, createdAt])
+  @@index([status])
+}
+
+model DeliveryAttempt {
+  id            String   @id @default(uuid())
+  eventId       String
+  attemptNumber Int
+  statusCode    Int?
+  responseBody  String?
+  errorMessage  String?
+  durationMs    Int?
+  createdAt     DateTime @default(now())
+
+  event WebhookEvent @relation(fields: [eventId], references: [id])
+
+  @@unique([eventId, attemptNumber])
+}

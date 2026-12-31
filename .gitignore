@@ -18,3 +18,10 @@ logs/
 
 # Test coverage
 coverage/
+/src/generated/prisma
+
+# Prisma generated agent skills
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
