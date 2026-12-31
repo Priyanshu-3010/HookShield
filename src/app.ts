@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
+import { prisma } from "./config/database.js";
 
 const app = express();
 app.use(express.json());
@@ -13,10 +14,13 @@ app.get("/", (req: Request, res: Response) => {
     });
 });
 
-app.get("/health", (req: Request, res: Response) => {
+app.get("/health", async (req: Request, res: Response) => {
+    await prisma.$queryRaw`SELECT 1`;
+
     res.status(200).json({
         status: "ok",
         service: "HookShield",
+        database: "connected",
         uptime: process.uptime(),
         timestamp: new Date().toISOString()
     });

@@ -14,7 +14,14 @@ if (
     throw new Error("Invalid NODE_ENV configuration");
 }
 
+const DATABASE_URL = process.env.DATABASE_URL;
+
+if (!DATABASE_URL) {
+    throw new Error("DATABASE_URL is required");
+}
+
 export const env = {
     PORT,
-    NODE_ENV
+    NODE_ENV,
+    DATABASE_URL
 };
