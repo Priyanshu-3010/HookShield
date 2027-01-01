@@ -20,8 +20,15 @@ if (!DATABASE_URL) {
     throw new Error("DATABASE_URL is required");
 }
 
+const REDIS_URL = process.env.REDIS_URL;
+
+if (!REDIS_URL) {
+    throw new Error("REDIS_URL is required");
+}
+
 export const env = {
     PORT,
     NODE_ENV,
-    DATABASE_URL
+    DATABASE_URL,
+    REDIS_URL
 };

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../config/database.js";
 import { AppError } from "../utils/AppError.js";
+import { webhookQueue } from "../queues/webhook.queue.js";
 
 const router = Router();
 
@@ -58,6 +59,20 @@ router.post("/:endpointId", async (req, res) => {
         }
     });
 
+  await webhookQueue.add(
+    "deliver-webhook",
+    {
+        eventId: event.id
+    },
+    {
+        jobId: event.id,
+        attempts: 10,
+        backoff: {
+            type: "exponential",
+            delay: 5000
+        }
+    }
+);
     // 8. Return acknowledgement
     res.status(202).json({
         success: true,
