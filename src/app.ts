@@ -7,6 +7,7 @@ import { prisma } from "./config/database.js";
 import endpointRoutes from "./routes/endpoint.routes.js";
 import ingestRoutes from "./routes/ingest.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
+import paymentRoutes from "./routes/payment.routes.js";
 
 const app = express();
 app.use(express.json());
@@ -41,6 +42,7 @@ app.get("/api/v1/info", (req: Request, res: Response) => {
 app.use("/api/v1/endpoints", endpointRoutes);
 app.use("/api/v1/ingest", ingestRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
+app.use("/api/v1/payments", paymentRoutes);
 app.use(notFound);
 app.use(errorHandler);
 export default app;

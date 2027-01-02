@@ -44,6 +44,7 @@ enum EventStatus {
   RETRYING
   DELIVERED
   FAILED
+  AWAITING_APPROVAL
 }
 
 model WebhookEvent {
@@ -56,6 +57,9 @@ model WebhookEvent {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   outbox WebhookOutbox?
+  paymentSendCount Int @default(0)
+  paymentApprovedForAttempt Int?
+paymentApprovedAt         DateTime?
 
   endpoint Endpoint          @relation(fields: [endpointId], references: [id])
   attempts DeliveryAttempt[]
@@ -84,6 +88,7 @@ model WebhookOutbox {
   eventId      String    @id
   createdAt    DateTime  @default(now())
   dispatchedAt DateTime?
+  dispatchVersion Int @default(0)
 
   event WebhookEvent @relation(fields: [eventId], references: [id])
 

@@ -1,9 +1,9 @@
 import { prisma } from "../config/database.js";
 import { webhookQueue } from "../queues/webhook.queue.js";
 
-async function dispatchPendingEvents(): Promise<void> {
+async function dispatchPendingEvents() {
 
-    const pendingEvents = await prisma.webhookOutbox.findMany({
+    const items = await prisma.webhookOutbox.findMany({
         where: {
             dispatchedAt: null
         },
@@ -13,7 +13,11 @@ async function dispatchPendingEvents(): Promise<void> {
         take: 100
     });
 
-    for (const item of pendingEvents) {
+    for (const item of items) {
+
+        const jobId = item.dispatchVersion === 0
+            ? item.eventId
+            : `${item.eventId}-approval-${item.dispatchVersion}`;
 
         await webhookQueue.add(
             "deliver-webhook",
@@ -21,7 +25,7 @@ async function dispatchPendingEvents(): Promise<void> {
                 eventId: item.eventId
             },
             {
-                jobId: item.eventId,
+                jobId,
                 attempts: 10,
                 backoff: {
                     type: "exponential",
@@ -30,9 +34,11 @@ async function dispatchPendingEvents(): Promise<void> {
             }
         );
 
-        await prisma.webhookOutbox.update({
+        await prisma.webhookOutbox.updateMany({
             where: {
-                eventId: item.eventId
+                eventId: item.eventId,
+                dispatchVersion: item.dispatchVersion,
+                dispatchedAt: null
             },
             data: {
                 dispatchedAt: new Date()
@@ -41,18 +47,15 @@ async function dispatchPendingEvents(): Promise<void> {
     }
 }
 
-export function startOutboxDispatcher(): void {
+export function startOutboxDispatcher() {
 
-    async function poll(): Promise<void> {
-
+    async function poll() {
         try {
             await dispatchPendingEvents();
         } catch (error) {
-            console.error("Outbox dispatch failed:", error);
+            console.error("Outbox dispatcher error:", error);
         } finally {
-            setTimeout(() => {
-                void poll();
-            }, 2000);
+            setTimeout(() => void poll(), 2000);
         }
     }
 

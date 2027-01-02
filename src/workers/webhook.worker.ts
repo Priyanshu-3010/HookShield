@@ -30,44 +30,95 @@ const worker = new Worker<WebhookJobData>(
             return;
         }
 
-        // 3. Temporary local testing restrictions
+        // 3. Validate event type
         const payload = event.payload;
 
         if (
             !payload ||
             typeof payload !== "object" ||
             Array.isArray(payload) ||
-            payload.event !== "order.created"
+            (
+                payload.event !== "order.created" &&
+                payload.event !== "payment.completed"
+            )
         ) {
             throw new UnrecoverableError(
                 "Event type not permitted during testing"
             );
         }
 
+        const isPayment = payload.event === "payment.completed";
+
+        // 4. Validate destination
         if (
             !event.endpoint.isActive ||
             event.endpoint.targetUrl !==
-                "http://127.0.0.1:4000/webhooks"
+            "http://127.0.0.1:4000/webhooks"
         ) {
             throw new UnrecoverableError(
                 "Destination not permitted during testing"
             );
         }
 
-        // 4. Update event status
-        await prisma.webhookEvent.update({
-            where: { id: eventId },
-            data: { status: "PROCESSING" }
-        });
+        // 5. Reserve payment attempt before delivery
+        if (isPayment) {
 
+            const sendCount = event.paymentSendCount;
+
+            const expectedJobId = sendCount === 0
+                ? event.id
+                : `${event.id}-approval-${sendCount}`;
+
+            if (job.id !== expectedJobId) {
+                throw new UnrecoverableError(
+                    "Invalid payment delivery job"
+                );
+            }
+
+            const claim = await prisma.webhookEvent.updateMany({
+                where: {
+                    id: eventId,
+                    status: "PENDING",
+                    paymentSendCount: sendCount,
+                    paymentApprovedForAttempt:
+                        sendCount === 0 ? null : sendCount + 1,
+
+                    ...(sendCount === 0
+                        ? { attempts: { none: {} } }
+                        : {})
+                },
+                data: {
+                    paymentSendCount: {
+                        increment: 1
+                    },
+                    paymentApprovedForAttempt: null,
+                    status: "PROCESSING"
+                }
+            });
+
+            if (claim.count !== 1) {
+                throw new UnrecoverableError(
+                    "Payment retry requires human approval"
+                );
+            }
+
+        } else {
+            await prisma.webhookEvent.update({
+                where: { id: eventId },
+                data: { status: "PROCESSING" }
+            });
+        }
+
+        // 6. Calculate attempt number
         const previousAttempt =
             await prisma.deliveryAttempt.findFirst({
                 where: { eventId },
                 orderBy: { attemptNumber: "desc" }
             });
 
-        const attemptNumber =
-            (previousAttempt?.attemptNumber ?? 0) + 1;
+        const attemptNumber = isPayment
+            ? event.paymentSendCount + 1
+            : (previousAttempt?.attemptNumber ?? 0) + 1;
 
         const startTime = Date.now();
 
@@ -75,7 +126,7 @@ const worker = new Worker<WebhookJobData>(
         let responseBody: string | null = null;
         let errorMessage: string | null = null;
 
-        // 5. Actual HTTP delivery
+        // 7. Actual HTTP delivery
         try {
             const response = await fetch(
                 event.endpoint.targetUrl,
@@ -97,6 +148,7 @@ const worker = new Worker<WebhookJobData>(
             if (!response.ok) {
                 errorMessage = `HTTP ${response.status}`;
             }
+
         } catch (error) {
             errorMessage =
                 error instanceof Error
@@ -104,6 +156,7 @@ const worker = new Worker<WebhookJobData>(
                     : "Unknown delivery error";
         }
 
+        // 8. Calculate delivery result
         const durationMs = Date.now() - startTime;
 
         const delivered = errorMessage === null;
@@ -113,7 +166,7 @@ const worker = new Worker<WebhookJobData>(
         const hasRetriesLeft =
             job.attemptsMade + 1 < maxAttempts;
 
-        // 6. Persist delivery result atomically
+        // 9. Persist delivery result atomically
         await prisma.$transaction([
             prisma.deliveryAttempt.create({
                 data: {
@@ -131,15 +184,26 @@ const worker = new Worker<WebhookJobData>(
                 data: {
                     status: delivered
                         ? "DELIVERED"
-                        : hasRetriesLeft
-                            ? "RETRYING"
-                            : "FAILED"
+                        : isPayment
+                            ? "AWAITING_APPROVAL"
+                            : hasRetriesLeft
+                                ? "RETRYING"
+                                : "FAILED"
                 }
             })
         ]);
 
-        // 7. Inform BullMQ about failure
+        // 10. Handle delivery failure
         if (!delivered) {
+
+            // Payment events must not retry automatically
+            if (isPayment) {
+                throw new UnrecoverableError(
+                    "Payment delivery failed. Human approval required."
+                );
+            }
+
+            // Normal events can retry automatically
             throw new Error(
                 errorMessage ?? "Delivery failed"
             );
