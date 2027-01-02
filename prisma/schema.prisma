@@ -55,6 +55,7 @@ model WebhookEvent {
   idempotencyKey String?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+  outbox WebhookOutbox?
 
   endpoint Endpoint          @relation(fields: [endpointId], references: [id])
   attempts DeliveryAttempt[]
@@ -77,4 +78,20 @@ model DeliveryAttempt {
   event WebhookEvent @relation(fields: [eventId], references: [id])
 
   @@unique([eventId, attemptNumber])
+}
+
+model WebhookOutbox {
+  eventId      String    @id
+  createdAt    DateTime  @default(now())
+  dispatchedAt DateTime?
+
+  event WebhookEvent @relation(fields: [eventId], references: [id])
+
+  @@index([dispatchedAt, createdAt])
+}
+
+model ReceiverEffect {
+  eventId   String   @id
+  payload   Json
+  createdAt DateTime @default(now())
 }

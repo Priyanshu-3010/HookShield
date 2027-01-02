@@ -2,7 +2,6 @@ import { Router } from "express";
 import { isDeepStrictEqual } from "node:util";
 import { prisma } from "../config/database.js";
 import { AppError } from "../utils/AppError.js";
-import { webhookQueue } from "../queues/webhook.queue.js";
 
 const router = Router();
 
@@ -70,16 +69,26 @@ router.post("/:endpointId", async (req, res) => {
 
     try {
         // Attempt to create a new event
-        event = await prisma.webhookEvent.create({
-            data: {
-                endpointId: endpoint.id,
-                payload,
-                headers,
-                idempotencyKey,
-                status: "PENDING"
-            }
-        });
+        event = await prisma.$transaction(async (tx) => {
 
+            const newEvent = await tx.webhookEvent.create({
+                data: {
+                    endpointId: endpoint.id,
+                    payload,
+                    headers,
+                    idempotencyKey,
+                    status: "PENDING"
+                }
+            });
+
+            await tx.webhookOutbox.create({
+                data: {
+                    eventId: newEvent.id
+                }
+            });
+
+            return newEvent;
+        });
     } catch (error) {
 
         // Handle duplicate key constraint violation
@@ -125,21 +134,7 @@ router.post("/:endpointId", async (req, res) => {
         throw error;
     }
 
-    // Queue only newly inserted events
-    await webhookQueue.add(
-        "deliver-webhook",
-        {
-            eventId: event.id
-        },
-        {
-            jobId: event.id,
-            attempts: 10,
-            backoff: {
-                type: "exponential",
-                delay: 5000
-            }
-        }
-    );
+    
 
     res.status(202).json({
         success: true,

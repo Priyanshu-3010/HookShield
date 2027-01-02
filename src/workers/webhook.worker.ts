@@ -1,3 +1,4 @@
+import { startOutboxDispatcher } from "./outbox.dispatcher.js";
 import { Worker, UnrecoverableError } from "bullmq";
 import { Redis } from "ioredis";
 import { env } from "../config/env.js";
@@ -172,3 +173,5 @@ worker.on("error", (error) => {
 });
 
 console.log("HookShield delivery worker started");
+
+startOutboxDispatcher();
